@@ -608,6 +608,87 @@ class TestAskEndpoint(WebTestCase):
 # well; that needs a live call, which no test makes.
 
 
+class TestSemesterClarification(AnswerTestCase):
+    question = "Give me the 5th sem syllabus"
+    context = {"scheme": "2022", "semester": "3"}
+
+    def clarify(self):
+        return self.ask(question=self.question, context=self.context).get_json()
+
+    def test_conflict_precedes_both_factories(self):
+        retrieval, generation = mock.Mock(), mock.Mock()
+        self.client = self.client_with(retrieval, generation)
+        body = self.clarify()
+        self.assertEqual(body["status"], "needs-context")
+        self.assertEqual(body["selected_semester"], "3")
+        self.assertEqual(body["requested_semesters"], ["5"])
+        self.assertIn("Semester 3", body["message"])
+        self.assertIn("Semester 5", body["message"])
+        self.assertEqual([c["semester"] for c in body["choices"]], ["3", "5"])
+        retrieval.assert_not_called()
+        generation.assert_not_called()
+
+    def test_semester_expressions(self):
+        for phrase in ("5th sem", "5th semester", "Semester 5", "Sem 5", "Fifth semester"):
+            with self.subTest(phrase=phrase):
+                body = self.ask(question=phrase, context=self.context).get_json()
+                self.assertEqual(body["requested_semesters"], ["5"])
+
+    def test_matching_and_unrelated_numbers(self):
+        for question in ("Semester 3 syllabus", "BCS503 module 5: 5 marks or 3 credits?",
+                         "Semester 3 and 5 credits", "Module 5 semester 3 syllabus",
+                         "What are the attendance regulations?"):
+            with self.subTest(question=question):
+                self.assertEqual(self.ask(question=question, context=self.context).get_json()["status"], "answered")
+        self.ask(question="What are the promotion regulations?")
+        self.assertTrue(self.retriever.calls[-1]["filters"].is_empty())
+
+    def test_ambiguous_mentions_do_not_pick_a_semester(self):
+        for question in ("Compare Semester 3 and Semester 5", "semesters 3 and 5",
+                         "3rd and fifth semesters"):
+            body = self.ask(question=question).get_json()
+            self.assertEqual(body["requested_semesters"], ["3", "5"])
+            self.assertIsNone(body["selected_semester"])
+        self.assertFalse(self.retriever.calls)
+        self.assertFalse(self.generator.calls)
+
+    def test_each_confirmed_choice_preserves_question_and_scopes_answer(self):
+        for index in (0, 1):
+            choices = self.clarify()["choices"]
+            choice = choices[index]
+            semester = choice["semester"]
+            context = {**self.context, "semester": semester}
+            body = self.ask(question=self.question, context=context,
+                            confirmation=choice["confirmation"]).get_json()
+            self.assertEqual(body["status"], "answered")
+            self.assertEqual(body["question"], self.question)
+            self.assertEqual(self.retriever.calls[-1]["filters"].to_dict(), context)
+            self.assertEqual(self.retriever.calls[-1]["query"], self.question)
+            self.assertIn(f"explicitly confirmed Semester {semester}", self.generator.calls[-1]["question"])
+            for stale in choices:
+                replay = self.ask(question=self.question, context={**self.context, "semester": stale["semester"]},
+                                  confirmation=stale["confirmation"])
+                self.assertEqual(replay.status_code, 400)
+        self.assertEqual(len(self.generator.calls), 2)
+        self.assertEqual(len(self.retriever.calls), 2)
+
+    def test_confirmation_requires_original_question_and_chosen_scope(self):
+        token = self.clarify()["choices"][0]["confirmation"]
+        for changes in ({"question": "Show the fifth semester"}, {"confirmation": None},
+                        {"confirmation": {}}, {"confirmation": "invalid"},
+                        {"context": {**self.context, "semester": "5"}},
+                        {"context": {**self.context, "branch": "CSE"}},
+                        {"context": {**self.context, "scheme": "2025"}}):
+            payload = dict(question=self.question, context=self.context, confirmation=token)
+            self.assertEqual(self.ask(**{**payload, **changes}).status_code, 400)
+        with mock.patch("app.semester_context.monotonic", return_value=-1000):
+            expired = self.clarify()["choices"][0]["confirmation"]
+        self.assertEqual(self.ask(question=self.question, context=self.context,
+                                  confirmation=expired).status_code, 400)
+        self.assertFalse(self.retriever.calls)
+        self.assertFalse(self.generator.calls)
+
+
 class TestAskAnswerPath(AnswerTestCase):
     def test_an_answer_is_returned_with_the_generators_citations_unchanged(self):
         self.generator.answer = make_answer(

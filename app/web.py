@@ -50,6 +50,7 @@ from typing import Callable, Iterable, Mapping
 from flask import Flask, jsonify, render_template, request
 from werkzeug.exceptions import BadRequest
 
+from app.semester_context import SemesterConfirmations, question_semesters
 from app.indexing.vector_index import (
     DEFAULT_INDEX_DIR,
     ENTRIES_FILENAME,
@@ -505,6 +506,7 @@ def create_app(
         static_folder=str(PACKAGE_DIR / "static"),
     )
 
+    confirmations = SemesterConfirmations()
     state: dict = {
         "entries": None,
         "manifest": None,
@@ -648,11 +650,37 @@ def create_app(
         if context is not None and not isinstance(context, Mapping):
             return invalid_request('"context" must be an object when it is present.')
 
+        selected_fields = context_filters(context, dict)
+        applied = {key: value for key, value in selected_fields.items() if value is not None}
+        selected = selected_fields["semester"]
+        requested = question_semesters(question)
+        generation_question = question
+        if "confirmation" in payload:
+            if not confirmations.consume(payload["confirmation"], question, applied):
+                return invalid_request("Semester confirmation is invalid or expired. Submit the question again.")
+            generation_question = (
+                f"{question}\n\nThe student explicitly confirmed Semester {selected} "
+                "for this question. Answer only for that semester using the supplied evidence."
+            )
+        elif len(requested) > 1 or (requested and selected and selected != requested[0]):
+            if selected and not (selected.isascii() and selected.isdecimal() and len(selected) <= 2):
+                return invalid_request("Select a numeric semester to clarify this question.")
+            choices = list(dict.fromkeys(([selected] if selected else []) + requested))
+            if len(requested) == 1:
+                message = f"You selected Semester {selected}, but your question asks for Semester {requested[0]}."
+            else:
+                message = "Your question mentions multiple semesters: " + ", ".join(requested) + "."
+            return jsonify(
+                status="needs-context", selected_semester=selected, requested_semesters=requested,
+                message=message + " Which semester should I use?",
+                choices=confirmations.offer(question, applied, choices),
+            )
+
         # -- Retrieval ---------------------------------------------------- #
         try:
             from app.retrieval.search import MetadataFilter
 
-            filters = context_filters(context, MetadataFilter)
+            filters = MetadataFilter(**applied)
             retriever = get_retriever()
         except Exception:
             # The error text is not echoed: it can name a local path or a missing
@@ -683,7 +711,6 @@ def create_app(
                 502,
             )
 
-        applied = filters.to_dict()
         evidence_count = len(chunks)
 
         # -- Generation --------------------------------------------------- #
@@ -714,7 +741,7 @@ def create_app(
             )
 
         try:
-            answer = generator.generate(question, chunks)
+            answer = generator.generate(generation_question, chunks)
         except errors["GenerationError"] as exc:
             log_failure("generation", exc)
             # A model failure is not a refusal: the question is unanswered, and it

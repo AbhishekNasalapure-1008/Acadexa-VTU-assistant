@@ -395,13 +395,6 @@
     if (select && select.name) { setContextValue(select.name, select.value); }
 
     renderContextSummary();
-    /* A question held back for missing context is asked again as soon as the
-       context is complete, which is what the missing-context state promises. */
-    if (ui.pendingQuestion && api.findMissingContext(readContext()).length === 0) {
-      var question = ui.pendingQuestion;
-      ui.pendingQuestion = null;
-      runQuestion(question, false);
-    }
   }
 
   /* ------------------------------------------------------------------------
@@ -734,7 +727,7 @@
   /* Returns true when the question was accepted. Callers use that to decide
      whether to clear the composer, so a question typed while a request is in
      flight is never silently discarded. */
-  function runQuestion(question, appendUserMessage) {
+  function runQuestion(question, appendUserMessage, confirmation) {
     var text = String(question || '').trim();
     if (text === '' || ui.busy) { return false; }
 
@@ -745,6 +738,7 @@
 
     if (appendUserMessage !== false) { renderUserMessage(text); }
 
+    ui.pendingQuestion = null;
     ui.lastQuestion = text;
     recordRecent(text);
 
@@ -754,8 +748,11 @@
     announce('Searching the indexed documents for the selected academic context.');
     scrollToLatest();
 
-    api.askQuestion({ question: text, context: readContext() })
-      .then(handleResult)
+    var submitted = readContext();
+    api.askQuestion({ question: text, context: submitted, confirmation: confirmation })
+      .then(function (result) {
+        if (ui.lastQuestion === text) { handleResult(result, submitted); }
+      })
       .catch(handleFailure)
       .then(function () {
         ui.busy = false;
@@ -765,15 +762,48 @@
     return true;
   }
 
-  function handleResult(result) {
+  function handleResult(result, submitted) {
     if (result.status === 'needs-context') {
       /* The question is kept, not discarded, so completing the context
          answers it rather than asking the user to type it again. */
-      ui.pendingQuestion = ui.lastQuestion;
-      el.contextMissingFields.textContent = 'Missing: ' + result.labels.join(', ') + '.';
+      var question = ui.lastQuestion;
+      ui.pendingQuestion = question;
+      el.contextMissingFields.textContent = result.message;
       el.contextMissingFields.hidden = false;
+      el.semesterChoices.textContent = '';
+      result.choices.forEach(function (choice) {
+        var button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'btn btn--primary';
+        var action = choice.semester === result.selected_semester ? 'Continue with' : 'Use';
+        if (result.selected_semester && choice.semester !== result.selected_semester) { action = 'Switch to'; }
+        button.textContent = action + ' Semester ' + choice.semester;
+        button.addEventListener('click', function () {
+          if (ui.busy || ui.pendingQuestion !== question) { return; }
+          if (submitted.scheme !== contextState.scheme || submitted.branch !== contextState.branch) {
+            var changed = 'Your academic context changed. Restore the original selection or submit a new question.';
+            el.contextMissingFields.textContent = changed;
+            announce(changed);
+            return;
+          }
+          var select = byId(CONTEXT_SELECTS.semester);
+          // A question can name a semester outside the indexed option list.
+          // Display that explicit choice without implying it has indexed material.
+          if (!Array.from(select.options).some(function (option) { return option.value === choice.semester; })) {
+            var requested = new Option('Semester ' + choice.semester + ' (requested)', choice.semester);
+            requested.hidden = true;
+            select.add(requested);
+          }
+          select.value = choice.semester;
+          setContextValue('semester', choice.semester);
+          renderContextSummary();
+          runQuestion(question, false, choice.confirmation);
+        });
+        el.semesterChoices.appendChild(button);
+      });
       setState('missing-context');
-      announce('Academic context is required. Missing: ' + result.labels.join(', ') + '.');
+      announce(result.message);
+      el.semesterChoices.firstElementChild.focus();
       return;
     }
 
@@ -1080,7 +1110,7 @@
     el.messageList = byId('message-list');
     el.errorBody = byId('error-body');
     el.errorRetry = byId('error-retry');
-    el.contextMissingOpen = byId('context-missing-open');
+    el.semesterChoices = byId('semester-choices');
     el.contextMissingFields = byId('context-missing-fields');
     el.noEvidenceBody = byId('no-evidence-body');
     el.promptGrid = byId('prompt-grid');
@@ -1118,13 +1148,6 @@
     el.themeToggle.addEventListener('click', toggleTheme);
 
     el.contextSummary.addEventListener('click', function () {
-      openSidebar();
-      var missing = api.findMissingContext(readContext());
-      var target = byId(CONTEXT_SELECTS[missing[0] || 'scheme']);
-      if (target) { target.focus(); }
-    });
-
-    el.contextMissingOpen.addEventListener('click', function () {
       openSidebar();
       var missing = api.findMissingContext(readContext());
       var target = byId(CONTEXT_SELECTS[missing[0] || 'scheme']);

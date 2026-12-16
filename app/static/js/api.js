@@ -33,10 +33,11 @@
      getContextOptions()                 -> Promise<{scheme[],branch[],semester[]}>
      getSuggestedPrompts()               -> Promise<[{label,meta,question}]>
      findMissingContext(context)         -> string[]   (synchronous rule)
-     askQuestion({question, context})    -> Promise<result>
+     askQuestion({question, context, confirmation?}) -> Promise<result>
      getCitationTarget(citation)         -> Promise<{status,url?,reason?}>
 
    askQuestion resolves to:
+     { status:'needs-context', message, selected_semester, requested_semesters, choices }
      { status:'answered',     answer:{blocks[], sources[]} }
      { status:'no-evidence',  message }        <- refusal is an outcome, not an error
    and rejects with an Error carrying .userMessage when the request itself
@@ -352,10 +353,12 @@
       return Promise.reject(makeError('empty-question', 'No question was provided.'));
     }
 
+    var body = { question: question, context: selectedContext(request.context) };
+    if (request.confirmation) { body.confirmation = request.confirmation; }
     return requestJson('/api/ask', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ question: question, context: selectedContext(request.context) })
+      body: JSON.stringify(body)
     }).then(function (result) {
       var body = result.body || {};
 
@@ -363,6 +366,7 @@
         throw makeError(body.error || 'request-failed', failureMessage(body, UNREADABLE_RESPONSE));
       }
 
+      if (body.status === 'needs-context') { return body; }
       if (body.status === 'answered') {
         return { status: 'answered', answer: toAnswer(body) };
       }

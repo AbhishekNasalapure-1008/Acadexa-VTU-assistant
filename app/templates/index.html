@@ -272,16 +272,10 @@
                 <h3 class="notice__title" id="context-missing-title">Which context should this answer use?</h3>
                 <p class="notice__body">
                   The answer could differ between schemes, branches, and semesters, so
-                  the assistant will not guess. Choose a value and the question will
-                  be asked again with that context.
+                  the assistant needs your choice before it can answer.
                 </p>
-                <!-- Filled by app.js with the specific fields that are unset. -->
                 <p class="notice__body" id="context-missing-fields" hidden></p>
-                <div class="state__actions state__actions--start">
-                  <button class="btn btn--primary" type="button" id="context-missing-open">
-                    Choose academic context
-                  </button>
-                </div>
+                <div class="state__actions state__actions--start" id="semester-choices"></div>
               </div>
             </div>
           </section>

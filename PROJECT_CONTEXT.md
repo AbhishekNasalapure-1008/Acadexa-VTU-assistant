@@ -224,6 +224,41 @@ before accepting it. Use Git commits as an additional history/backup.
 
 ## 8. Progress log
 
+### Task 12A — semester conflict clarification (2026-12-16)
+
+With 2022 / Semester 3 selected, “Give me the 5th sem syllabus” now returns
+HTTP 200 with `status=needs-context`, both semester values, a message and
+two explicit choices. The Flask route checks for explicit semester references
+before constructing the retriever or generator. Multiple distinct semester
+references prompt a choice even when the semester selector is empty.
+Matching references and ordinary regulation questions retain their existing
+request path.
+
+Each choice carries an opaque handle bound to the exact trimmed question and
+effective scheme, branch and chosen semester. The app consumes the challenge
+and all its choices on the first successful confirmation. The original
+question reaches retrieval and the answer response. The generator receives
+the question with an explicit instruction to use the confirmed semester.
+The existing clarification panel shows native buttons, announces the question,
+and focuses the first choice. Choosing either value retries once. Changing
+selectors alone does not submit a question.
+
+Global Python passed 373 of 394 offline tests with 21 skips and zero failures
+or errors. The project virtual environment passed 262 of 394 with 132 skips
+and zero failures or errors, including six new Flask tests skipped there.
+All six backend regression tests passed on global Python with stand-ins.
+Headless Chrome passed the seventh regression test in both environments using
+the actual template and scripts with local fixture responses. It exercised
+both choices, focus, unrelated selector changes, repeat clicks, one retry
+and a single user message. A live model's adherence to the confirmed scope,
+a full browser-to-Flask-to-model run and screen-reader output remain unverified.
+
+The deterministic parser covers explicit numeric and English ordinal semester
+references and common coordinated lists. It does not infer unstated context.
+Pending choices are local to the Flask process, expire after 15 minutes and
+may be evicted after 256 outstanding challenges. Expiry or server restart
+requires a fresh submission. Scheme/semester option filtering remains Task 12B.
+
 ### Tasks 11A and 11B — state verification and semester retrieval (2026-12-16)
 
 At source checkpoint `32d9114`, Task 11A verified 655 distinct canonical
@@ -1254,8 +1289,9 @@ along with the original PDFs and environment configuration.
 
 **Checkpoint status, 2026-12-16.** The connected question flow is implemented
 and tested offline. Task 11A verified the artifacts and Task 11B reproduced
-the semester conflict in retrieval. Task 12 clarification handling awaits
-approval. A live answer and citation check remains open alongside the retrieval range and
+the semester conflict in retrieval. Task 12A now asks for explicit confirmation
+before retrieval. Task 12B awaits approval. A live answer and citation check
+remains open alongside the retrieval range and
 refusal threshold, document provenance and licensing, regulatory status,
 SQLite metadata persistence, dependency availability across interpreters,
 and desktop, mobile and keyboard browser validation.
