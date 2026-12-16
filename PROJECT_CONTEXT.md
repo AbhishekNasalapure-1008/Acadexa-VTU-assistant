@@ -224,6 +224,81 @@ before accepting it. Use Git commits as an additional history/backup.
 
 ## 8. Progress log
 
+### Tasks 11A and 11B — state verification and semester retrieval (2026-12-16)
+
+At source checkpoint `32d9114`, Task 11A verified 655 distinct canonical
+chunks, 655 matching sidecar entries and 655 normalized, 384-dimensional
+vectors in the local FAISS IndexFlatIP. The canonical hash matched the index
+manifest. The three syllabus documents contributed 245 (2022/3), 95 (2022/5)
+and 135 (2025/3) chunks. The two regulation documents contributed 107 and 73
+with null scheme and semester. All 655 branch values were null. The 95
+fifth-semester entries covered 33 original pages, FAISS IDs 245–339.
+Global Python 3.12.7 had the retrieval, Flask and Gemini packages but lacked
+PyMuPDF. The project virtual environment had PyMuPDF and NumPy but lacked
+Flask, google-genai, python-dotenv, faiss-cpu and sentence-transformers.
+The default Flask generator selects `gemini-3.8-flash` with low thinking.
+
+Task 11B ran `Retriever.search` on global Python with the existing index,
+canonical records and cached `sentence-transformers/all-MiniLM-L6-v2`.
+Both HF_HUB_OFFLINE and TRANSFORMERS_OFFLINE were set before Python started.
+The exact question was “Give me the 5th sem syllabus”, with top_k = 5.
+Eligible counts use the retriever's metadata predicate on the index sidecar.
+
+| Case | Selected scheme / semester | Eligible | Retrieved | Fifth-semester evidence |
+|---|---|---:|---:|---|
+| A | 2022 / 3 | 245 | 5 | None eligible. All five came from the Semester 3 document. |
+| B | 2022 / 5 | 95 | 5 | All five came from the requested document. Three course introductions and two activity/resource passages provide partial coverage. |
+| C | 2022 / unset | 340 | 5 | Only rank 4 came from the requested document, an assignment/resource passage. |
+| D | 2025 / 5 | 0 | 0 | No indexed document has this pair. |
+| E | unset / unset | 655 | 5 | Only rank 5 came from the requested document, the same assignment/resource passage. Rank 3 was a regulation. |
+
+Ranked results below use original PDF pages and cosine similarity rounded
+to six decimal places. Each full chunk ID is its document ID followed by
+a colon and the listed suffix. S3 = `vtu-2022-scheme-sem3-syllabus`,
+S5 = `vtu-2022-scheme-sem5-syllabus`, R = `vtu-2022-regulations-be-btech`.
+
+| Evidence | Document | Chunk suffix | Pages | Score | Content |
+|---|---|---|---|---:|---|
+| 1 | S3 | 8b391fed2855d76f | 31–32 | 0.518644 | Social activities and evaluation |
+| 2 | S3 | e0d2ea684929e084 | 30–31 | 0.466776 | Third-semester social engagement |
+| 3 | S3 | abe54e210f94b940 | 28–29 | 0.447605 | Assessment and exam format |
+| 4 | S3 | bd3bf7cdd6407486 | 5 | 0.440650 | Digital Design and Computer Organization |
+| 5 | S3 | 257efa92d9677da3 | 55 | 0.413859 | Microcontrollers, text explicitly says Semester 4 |
+| 6 | S5 | 6aa28a85bec2fb95 | 25 | 0.442357 | UNIX programming assignments and resources |
+| 7 | S5 | cc1d437d0d8dcdc9 | 22 | 0.425733 | UNIX System Programming course introduction |
+| 8 | S5 | d73c2ee0f95faf05 | 33 | 0.416990 | Environmental resources and activities |
+| 9 | S5 | 55f99152575f1457 | 26 | 0.402745 | Designing Human Centred Systems course introduction |
+| 10 | S5 | 9dc6f4cff021fdcc | 8 | 0.399436 | Theory of Computation course introduction |
+| 11 | R | 28a7b676ee394ce1 | 16 | 0.465779 | General rules for course credits and teaching hours |
+
+Best-first evidence IDs: A = 1, 2, 3, 4, 5. B = 6, 7, 8, 9, 10.
+C = 1, 2, 3, 6, 4. D = empty. E = 1, 2, 11, 3, 6.
+
+**Verified cause and limits.** The browser submits nonempty selections to
+`POST /api/ask`. Flask converts them to exact, conjunctive metadata filters.
+Retrieval ranks only matching entries. Neither layer checks a requested
+semester against a selected semester before retrieval. Section 5.2 of
+`REQUIREMENTS.md` requires asking which should apply. The frontend renders
+scheme and semester independently despite receiving valid syllabus pairs
+in `syllabus_contexts`, exposing the empty 2025/5 pair. The original browser
+exchange was unavailable. A model refusal or a downgrade for invalid/missing
+citation labels could explain the reported UI outcome. No generation ran
+during this comparison, so the exact refusal path remains unknown.
+
+**Proposed Task 12, pending approval.** Detect explicit semester conflicts
+in the Flask handler before retrieval or generator setup. Return a structured
+`needs-context` response with the selected and requested values. Extend
+`api.js` to forward it and reuse the existing missing-context panel and
+pending question in `app.js`. Require a deliberate choice and scope its
+confirmation to that question, so keeping the current selection cannot loop
+and unrelated selector changes cannot trigger retries. Use the supplied
+syllabus pairs to constrain selector combinations and validate unsupported
+pairs server-side. Preserve unset and regulation flows. Test conflicting,
+matching, unset and unsupported pairs, early return with no model or
+retriever calls, both clarification choices, and exactly one UI retry.
+Full-syllabus coverage and the observed mismatch between document-level
+semester metadata and page 55 warrant separate evaluation.
+
 **2026-12-16 GitHub checkpoint review.** Reviewed the changes since
 `c9ab4e1` through Task 10F, including the Gemini adapter, evidence and
 citation handling, Flask routes, browser integration, sanitized failure
@@ -1178,8 +1253,9 @@ along with the original PDFs and environment configuration.
 ## 9. Current state / next task
 
 **Checkpoint status, 2026-12-16.** The connected question flow is implemented
-and tested offline. Task 11A remains pending. The next verification is a live
-answer and citation check. Other open items include the retrieval range and
+and tested offline. Task 11A verified the artifacts and Task 11B reproduced
+the semester conflict in retrieval. Task 12 clarification handling awaits
+approval. A live answer and citation check remains open alongside the retrieval range and
 refusal threshold, document provenance and licensing, regulatory status,
 SQLite metadata persistence, dependency availability across interpreters,
 and desktop, mobile and keyboard browser validation.
