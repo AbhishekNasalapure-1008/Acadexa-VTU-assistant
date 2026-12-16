@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Acadexa — VTU Assistant</title>
   <meta name="description" content="Acadexa is an unofficial VTU academic assistant that answers from indexed university documents and cites the original page for every claim.">
-  <link rel="stylesheet" href="../static/css/tokens.css">
-  <link rel="stylesheet" href="../static/css/app.css">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/tokens.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
 </head>
 <body>
   <!-- NFR-A11Y-01: the core flow is reachable without a pointer. -->
@@ -93,8 +93,9 @@
 
         <section class="sidebar__section" aria-labelledby="context-heading">
           <h2 class="sidebar__section-title" id="context-heading">Academic context</h2>
-          <!-- Options are populated from data (mock-data.js), never hard-coded
-               here, so the same markup serves fixtures now and the API later. -->
+          <!-- Options are populated from the index through
+               GET /api/context-options, never hard-coded here, so a value is
+               offered only because an indexed chunk records it. -->
           <form class="context-form" id="context-form">
             <div class="field">
               <label class="field__label" for="ctx-scheme">Scheme</label>
@@ -526,8 +527,8 @@
   </template>
 
   <!-- Load order matters: fixtures, then the data seam, then the interface. -->
-  <script src="../static/js/mock-data.js"></script>
-  <script src="../static/js/api.js"></script>
-  <script src="../static/js/app.js"></script>
+  <script src="{{ url_for('static', filename='js/mock-data.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/api.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/app.js') }}"></script>
 </body>
 </html>

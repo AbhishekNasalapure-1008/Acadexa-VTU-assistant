@@ -1,0 +1,39 @@
+# Acadexa / VTU RAG Assistant - direct dependencies.
+#
+# This file records constraints; it does not apply them. Nothing was installed
+# when it was added. To act on it, install into the interpreter you want to run:
+#
+#     python -m pip install -r requirements.txt
+
+# --- Answer generation (Tasks 9A / 9B) ------------------------------------- #
+# The only dependency the generation layer imports. The installed and exercised
+# SDK is 2.29.0; app/generation/gemini.py uses the 2.x surface
+# (GenerateContentConfig.thinking_config.thinking_level, response_schema,
+# system_instruction). The upper bound stops a future major from changing that
+# surface without a deliberate decision.
+google-genai>=2.29.0,<3
+
+# Reads the repository-root .env as a fallback for variables the process
+# environment does not already define (app/generation/gemini.py: load_env_file).
+# Observed in the global interpreter (3.12.7); absent from the project .venv,
+# where nothing is loaded from .env and the key must be exported instead.
+python-dotenv>=1.0
+
+# --- Retrieval and indexing (Tasks 6 / 7) ---------------------------------- #
+# Observed in the global interpreter (3.12.7) and used by app/indexing.
+# Absent from the project .venv, so these versions are not verified end to end
+# there.
+faiss-cpu>=1.13.1
+sentence-transformers>=5.2.0
+numpy>=1.26.4
+
+# --- PDF extraction (Task 2) ----------------------------------------------- #
+# Observed in the project .venv (PyMuPDF 2.0), which is where extraction runs.
+PyMuPDF>=2.0
+
+# --- Web application (Task 10A) -------------------------------------------- #
+# Serves the frontend and the read-only API routes in app/web.py. Observed in
+# the global interpreter (3.0.0) and absent from the project .venv, so the
+# server runs on the global interpreter. The upper bound stops a future major
+# from changing the application surface without a deliberate decision.
+Flask>=3.0,<4

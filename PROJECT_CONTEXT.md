@@ -2,57 +2,14 @@
 
 > **Purpose:** The single source of truth for the VTU Assistant project.
 > Read this file at the start of a new AI coding session before doing
-> project work. Update it after each completed task. **Last updated:**
-> 2026-10-26 **Status:** Phase 2 --- the PDF extraction foundation is
-> implemented and its tests pass, page-aware chunking is implemented with
-> verified pilots on all five dataset PDFs (three syllabi and two
-> regulation documents), and the interface has been
-> redesigned
-> into a fuller assistant shell. `REQUIREMENTS.md` is frozen as
-> `draft-02`, and the user has explicitly approved that draft for
-> implementation — recorded here only. The document's own approval
-> record still reads `DRAFT — NOT APPROVED` and no signature has been
-> written. The frontend shell is static files running on fixture data,
-> with dark and light themes, the five interface states, table
-> rendering, and the citation side panel; it now also has a branded
-> sidebar (identity, New chat, Chat/Syllabus/Circulars navigation, a
-> session-only Recent list, an academic-context section, and a profile
-> disclosure), a welcome screen with example questions, a copy-answer
-> action, and honest empty Syllabus and Circulars views.
-> `app/ingestion/pdf_extract.py` extracts text page by page with
-> original page provenance and a four-way page outcome, and
-> `app/ingestion/chunking.py` turns one extraction result into
-> page-traceable chunks with deterministic IDs, gives material the
-> document does not assign to a module its own unknown-module section,
-> and removes only repeated page furniture that carries no syllabus
-> content; their 105 tests run and pass in a project-local `.venv`
-> (PyMuPDF 2.0). Extraction has also
-> been run over the five real VTU PDFs held *outside* the repository in
-> the local dataset: all five extracted as text, with their original
-> one-based numbering intact and no failed page. Chunking has been run
-> on **all five** of them — the 2022-scheme 5th-semester syllabus
-> (`data/processed/pilot_2022_cse_5th/`), the 2025-scheme
-> 3rd-semester syllabus (`data/processed/pilot_2025_sem3/`), the
-> 2022-scheme 3rd-semester syllabus (`data/processed/pilot_2022_cse_3rd/`),
-> the 2022 regulations (`data/processed/pilot_2022_regulations/`) and the
-> 2025 regulations (`data/processed/pilot_2025_regulations/`) — as
-> separate pilots; the 2025 syllabus run needed the subject-header rule
-> generalised to its second layout. The two original syllabus pilots were
-> produced by the chunker **before** the Task 6 corrections and are left
-> in place unchanged (94 and 127 chunks); the corrected chunker now yields
-> 95 and 135 for the same two documents, so those two pilots are stale
-> and are reported as such rather than overwritten. A single **canonical**
-> chunk dataset now exists for all five documents
-> (`data/processed/canonical/`, 655 chunks) and a FAISS index has been
-> built over it (`data/processed/index/`, 655 vectors × 384 dimensions,
-> `IndexFlatIP` over L2-normalised `sentence-transformers/all-MiniLM-L6-v2`
-> embeddings), with a minimal retrieval interface for validation only.
-> That is still **not ingestion complete**: no SQLite metadata store
-> exists, chunks are persisted as JSONL rather than in a database, there
-> is no backend, no Gemini integration, and no copy of any source
-> document in this repository. The redesigned
-> interface has been exercised through its real event handlers against a
-> stubbed DOM, but it has **not** been rendered in a real browser.
+> project work. Update it after each completed task. **Last updated:** 2026-12-16.
+> Acadexa now serves the interface through Flask. The browser loads indexed
+> context options and posts questions to the retrieval and Gemini generation
+> pipeline. Offline tests exercise evidence-based refusals, citations, and
+> generation failure diagnostics. A successful live answer with citations
+> checked against the original pages is still outstanding.
+> The local dataset covers five PDFs and 655 indexed chunks. The repository
+> carries the manifests. Section 9 records the next task and open issues.
 
 ## 1. Product vision
 
@@ -266,6 +223,15 @@ instructed to edit it, and the change must be saved. Review the update
 before accepting it. Use Git commits as an additional history/backup.
 
 ## 8. Progress log
+
+**2026-12-16 GitHub checkpoint review.** Reviewed the changes since
+`c9ab4e1` through Task 10F, including the Gemini adapter, evidence and
+citation handling, Flask routes, browser integration, sanitized failure
+diagnostics and the corrected refusal test. Both offline discovery runs
+found 387 tests. Global Python passed 366 and skipped 21. The project
+virtual environment passed 261 and skipped 126. Both runs had zero
+failures or errors. Generated canonical and index payloads stay local,
+along with the original PDFs and environment configuration.
 
 ### Completed
 
@@ -1114,12 +1080,19 @@ before accepting it. Use Git commits as an additional history/backup.
 -   [ ] Border contrast decision. `--border` and `--border-strong` are
     below the 3:1 non-text threshold; raising them would change the
     intended "subtle border" look and needs a decision.
--   [ ] Dependencies pinned in a dependency file. `.venv` exists but
-    there is still no `requirements.txt` (or equivalent), so PyMuPDF
-    `2.0` and its transitive packages (which include `numpy`,
-    `onnxruntime`, `pymupdf4llm`, and `pymupdf-layout`) are recorded
-    only in this file. None of those extras is imported by the
-    extraction module, and no OCR code was added.
+-   [ ] Dependencies pinned in a dependency file. A `requirements.txt`
+    now exists (Tasks 9B / 9F / 10A) recording `google-genai>=2.29.0,<3`,
+    `python-dotenv>=1.0`, `faiss-cpu>=1.13.1`,
+    `sentence-transformers>=5.2.0`, `numpy>=1.26.4`, `PyMuPDF>=2.0` and
+    `Flask>=3.0,<4`, but it **records constraints and does not apply
+    them** — no package
+    was installed when it was added or since. `.venv` holds PyMuPDF `2.0`
+    with its transitive packages (`numpy`, `onnxruntime`, `pymupdf4llm`,
+    `pymupdf-layout`, `protobuf`, `flatbuffers`, `networkx`, `PyYAML`,
+    `tabulate`, `psutil`, `packaging`); none of those extras is imported
+    by the extraction module, and no OCR code was added. `Flask` is
+    **not** in `.venv` either, so the web server runs on the machine's
+    global Python 3.12, which already had Flask `3.0.0`.
 -   [ ] Official VTU source PDFs' provenance recorded. Five VTU PDFs
     (two regulation documents and three syllabus sets) are held locally
     in the dataset, but where each came from, its licence, and its
@@ -1147,7 +1120,9 @@ before accepting it. Use Git commits as an additional history/backup.
     recognised and is left in place rather than removed. Chunks are
     persisted as a canonical JSONL dataset (655 chunks) with a FAISS index
     built over it, but the SQLite metadata store the design calls for does
-    not exist, no Gemini or Flask code exists, and no document has
+    not exist, the only Flask code is the web layer (`app/web.py`, Task
+    10A) whose question endpoint is now wired to retrieval and generation
+    (Task 10B), and no document has
     been copied into the project.
 -   [ ] Chunk size and overlap values chosen. `REQUIREMENTS.md` Q4 still
     lists the approved maximum chunk size and token budget as pending.
@@ -1174,13 +1149,44 @@ before accepting it. Use Git commits as an additional history/backup.
     score **threshold** nonetheless remain open (Q7): the unanswerable and
     the correct answerable rank-1 scores overlap, so no threshold is
     justified by this evidence.
--   [ ] Gemini generation and citation validation implemented.
--   [ ] Flask API implemented, and the frontend shell connected to it
-    (the shell currently runs on fixture data only).
+-   [x] **Gemini generation layer implemented** (Tasks 9A / 9B) — a
+    grounding prompt that keeps the trusted instruction channel separate
+    from a labelled, untrusted evidence channel, and citation records
+    built only from stored chunk metadata. The API key is read from
+    `GEMINI_API_KEY`, with the repository-root `.env` (already
+    git-ignored) as a fallback that the process environment always
+    overrides. Verified **offline** (67 tests, mocked stand-in client, no
+    real key and no network call). One **live** request has since been
+    made (Task 9E, with explicit approval): retrieval and the preflight
+    evidence check passed, but the call returned HTTP 503 `UNAVAILABLE`
+    (Google reported high demand) and produced no answer. The model's
+    accessibility to this API key and the quality of a real answer remain
+    unverified — a successful live generation and citation-validation run
+    has **not** yet been completed.
+-   [ ] Flask API **connected to the RAG pipeline**, and the frontend
+    shell connected to it. `app/web.py` (Task 10A) serves the existing
+    interface plus three read-only endpoints, and `POST /api/ask` is now
+    wired to retrieval and grounded generation (Task 10B), with the
+    frontend seam (`api.js`) calling the live endpoints instead of its
+    fixtures. The connection is **verified offline only** — every path is
+    exercised with the pipeline layers mocked — and **no live Gemini
+    request has been made**, so a real VTU answer is still not
+    demonstrated.
 -   [ ] Security, accessibility, accuracy and deployment checks
     completed.
 
 ## 9. Current state / next task
+
+**Checkpoint status, 2026-12-16.** The connected question flow is implemented
+and tested offline. Task 11A remains pending. The next verification is a live
+answer and citation check. Other open items include the retrieval range and
+refusal threshold, document provenance and licensing, regulatory status,
+SQLite metadata persistence, dependency availability across interpreters,
+and desktop, mobile and keyboard browser validation.
+
+### Development history through Task 10F
+
+The following entries describe the implementation as it stood at each step.
 
 **Current phase:** Phase 2 --- the PDF extraction foundation is
 implemented, verified against local fixtures and run over the five real
@@ -1221,10 +1227,14 @@ and (5) `app/indexing/` embeds those chunks with
 into an exact `IndexFlatIP` FAISS index at `data/processed/index/`, with
 `app/retrieval/search.py` offering a validation-only top-k search with
 metadata filtering. None
-of the pieces contains
-Gemini, Flask, or OCR code, and (4)/(5) contain no answer generation.
-There is no backend
-server, no SQLite metadata persistence, and no real PDF copied into the
+of those pieces contains
+Gemini or OCR code, and (4)/(5) contain no answer generation. A sixth,
+minimal piece now exists: `app/web.py` (Task 10A) serves the interface
+and three read-only endpoints, and its question endpoint is connected to
+(4)/(5) (Task 10B), with the frontend seam calling it instead of its
+fixtures. That connection is verified by offline tests with the pipeline
+layers mocked; a live Gemini request has not been made.
+There is no SQLite metadata persistence and no real PDF copied into the
 project repository. The registry of the five verified documents is
 `data/metadata/dataset_inventory.csv`.
 **Verified in the Task 6 session:** the chunker was corrected
@@ -1296,7 +1306,328 @@ tests) passes and both interpreters were run for real: `.venv` →
 `Ran 252 tests ... OK (skipped 50)`, global Python 3.12 →
 `Ran 252 tests ... OK (skipped 21)`. Nothing was staged, committed, or
 pushed, and Gemini, Flask, OCR and frontend work was not started.
-**Next task:** `REQUIREMENTS.md` Q7 still leaves the retrieval **range**
+**Verified in the latest session (Tasks 9A / 9B):** the answer-generation
+layer now exists as `app/generation/` — `prompt.py` (pure: the grounding
+rules, the delimited evidence channel, the citation records) and
+`gemini.py` (the only module that reaches the network). Retrieved text is
+passed in the user turn inside explicit
+`<<<BEGIN_RETRIEVED_EVIDENCE>>>`/`<<<END_RETRIEVED_EVIDENCE>>>` markers,
+each block labelled `E1`, `E2`, … with its stored filename, document
+identity and original one-based PDF pages; the rules stay in the system
+instruction, and no document text is ever merged into them. The model may
+only *name* labels: every label is resolved against the chunks the
+retriever actually supplied, a label that was never supplied is recorded
+in `rejected_labels`, and an answer that cites nothing is downgraded to a
+refusal. Empty evidence refuses without a model call. The API key is read
+from the server-side `GEMINI_API_KEY` variable, used to build the client,
+and never stored, logged, sent in a request, or written to a manifest.
+The 67 generation tests pass offline against a mocked stand-in client,
+and the full suite was run for real in both interpreters: `.venv` →
+`Ran 319 tests ... OK (skipped 58)`, global Python 3.12 →
+`Ran 319 tests ... OK (skipped 21)`. Task 9B also replaced the retired
+default: Google's documentation gives `gemini-2.0-flash` a shutdown date
+of 1 June 2026, so `DEFAULT_MODEL` is now `gemini-3.8-flash`, and the
+model stays selectable through `GenerationConfig.model`. Because Gemini 3
+removed the deprecated sampling parameters, the adapter sends no
+`temperature` at all and expresses reasoning effort as
+`thinking_config.thinking_level` (default `"low"`, configurable). A new
+`requirements.txt` records `google-genai>=2.29.0,<3` and
+`python-dotenv>=1.0`. The key may also come from the repository-root
+`.env`: `GeminiGenerator` reads it through `load_env_file()` — a
+`python-dotenv` load of that explicit path, never a search up the tree —
+**before** the client is built. Loading uses `override=False`, so a
+variable the process environment already defines always wins, including
+an explicitly empty one, and the existing `os.environ` contract is
+therefore unchanged; "no key configured" stays deterministic even when a
+real `.env` exists. The loader returns a boolean rather than a value, so
+the key cannot be printed by handling its result, and it is never stored
+as an instance attribute — the offline tests assert both. `.env` is
+already git-ignored, so a key kept there is never committed, and API keys
+must never be hardcoded, logged, printed or committed. The offline
+generation tests use a mocked stand-in client, so no test needs a real
+key, a network connection or a paid call. **A live request has now been
+made once (Task 9E, with explicit approval):** retrieval and the
+preflight evidence check passed, but the generation call itself returned
+HTTP 503 `UNAVAILABLE` — Google reported the model was experiencing high
+demand — so no answer was produced. That 503 is transient capacity
+pressure, not an authentication, permission or billing error, and it was
+**not** retried. **Still unverified:** whether this API key can reach
+`gemini-3.8-flash` at all, whether a live response satisfies the
+three-field JSON schema, and whether a real run's citations are complete
+— a successful live generation and citation-validation run has **not** yet
+been completed, and none of this can be settled by offline tests. Nothing
+was installed, the virtual environment was not modified, and no charge was
+incurred. Nothing was staged, committed or pushed, and Flask and frontend
+work was not started.
+**Verified in the Task 10A session:** a minimal Flask web layer
+now exists as **`app/web.py`** — a single application, and the only web
+code in the project. It contains no retrieval algorithm, no chunking, no
+indexing, no prompt and no generation: it does not import
+`app.generation` and never reads the API key, so no request can reach a
+model. It reads **only** `entries.jsonl` and `manifest.json` (through the
+existing `ENTRIES_FILENAME`/`MANIFEST_FILENAME` constants in
+`app/indexing/vector_index.py`), once at application creation, so the
+server starts **without** FAISS or the embedding model being installed.
+The entry point is the module: `python -m app.web` (default
+`127.0.0.1:5000`; flags `--host`, `--port`, `--index-dir`, `--debug`).
+`GET /` renders the existing `app/templates/index.html` through
+`render_template`, and the **only** frontend change was its five asset
+references (two stylesheets, three scripts), moved from the relative
+`../static/...` form to `{{ url_for('static', filename=...) }}`; the
+design, CSS and JavaScript are otherwise untouched. `GET /api/health`
+returns a status with no secret, no API-key name and no local path:
+`{"status": "ok", "index": {"available": true, "metric":
+"inner_product", "vector_count": 655, "dimension": 384, "model_id":
+"sentence-transformers/all-MiniLM-L6-v2"}, "answer": {"available": false,
+"reason": "grounded answer generation is not connected yet; POST
+/api/ask returns 501"}}`. `GET /api/context-options` derives every choice
+from the real index metadata rather than assuming one: `indexed` reports
+655 chunks (475 syllabus, 180 regulation) across 5 documents; scheme
+offers only `2022` and `2025`; semester offers only `3` and `5`;
+`branch` offers **only** "Not set", because no indexed chunk records a
+branch; `syllabus_contexts` are 2022/3, 2022/5 and 2025/3; and documents
+are grouped by `document_id`, so the two different 3rd-semester files that
+share the filename `3rd_sem_syllabi.pdf` stay separate. `notes` states
+each gap explicitly instead of leaving it to be discovered — that no
+chunk records a branch, that **semester 6 is not indexed and is not
+offered**, that a scheme is recorded only on syllabus chunks, and that
+regulation documents record no scheme, semester or branch, so those
+filters do not apply to them and applying them would exclude all 180
+regulation chunks. With the artifacts absent the endpoint reports `503
+index-unavailable`; `404`/`405` are returned as JSON for `/api/` paths
+only and as Flask's own responses elsewhere. `POST /api/ask` validates
+the request (JSON body, object, non-empty string `question`; `400
+invalid-request` otherwise) and then returns a **documented temporary
+`501 Not Implemented`** — retrieval and Gemini generation are not
+connected, so no answer is produced and none is guessed in its place.
+`requirements.txt` gained `Flask>=3.0,<4` (a recorded constraint only:
+nothing was installed). A new offline suite, `tests/test_web.py` (38
+tests over Flask's own test client and a small temp-directory metadata
+fixture, needing no key, no network, no FAISS and no embedding model),
+covers application creation and `GET /`, the health response, the context
+options, the `501`, missing and malformed inputs, absent/malformed
+artifacts, correct asset loading and content types, and non-disclosure of
+the key (it asserts the health body contains neither the value nor the
+name `GEMINI_API_KEY`, and that asking still works with the variable
+removed). The full suite was run for real in both interpreters: global
+Python 3.12 → `Ran 357 tests ... OK (skipped 21)`; `.venv` → `Ran 357
+tests ... OK (skipped 96)` (the 38 web tests skip there, with the reason
+printed, because Flask is absent from `.venv`). **The pipeline is still
+not connected end to end:** the interface continues to answer from its
+own fixtures (`mock-data.js`), no retrieval or generation is wired to the
+API, no Gemini request was made, and **real VTU answers are not
+available** — `POST /api/ask` returns `501`. Nothing was installed, `.env`
+was not changed, no key was printed, and nothing was staged, committed or
+pushed (HEAD remains `c9ab4e1`).
+**Verified in the latest session (Task 10B):** the web API is now
+connected to the pipeline. `POST /api/ask` in `app/web.py` validates the
+request, imports `MetadataFilter` and builds the retriever **lazily** on
+the first question, retrieves `DEFAULT_TOP_K = 5` chunks using only the
+academic context the student explicitly selected, then hands those exact
+chunk objects to `GeminiGenerator.generate()` and returns the answer with
+the citations the generator resolved from them. Context is a filter and
+never an assumption: a value that is absent, blank or not a string is not
+applied, so a question asked with nothing selected searches the whole
+index instead of being narrowed to a scheme the student never chose, and
+a regulation chunk — which records no scheme, semester or branch — is
+never excluded by a filter that does not apply to it (`REQUIREMENTS.md`
+FR-CTX-03, section 5.2). When a value *is* selected it is applied by the
+retriever's own metadata mask **before** ranking (FR-RET-01). Every
+failure is a reported status rather than a guess, and no layer's
+exception text is echoed (it can name a local path): `503
+index-unavailable` (no index metadata), `400 invalid-request` (non-JSON
+body, malformed JSON, non-object body, missing/blank/non-string
+`question`, non-object `context`), `503 retrieval-unavailable` (the
+retriever cannot be built — no FAISS, no embedding model, no vectors),
+`502 retrieval-failed` (the search itself raised), `503
+generation-unavailable` (the generation package cannot be imported or the
+generator cannot be built) and `502 generation-failed` (a
+`GenerationError`, including a `GenerationAPIError`, or any other
+exception from `generate`). A refusal is an **outcome, not an error**:
+when the generator reports `insufficient_evidence` the endpoint returns
+`200` with `status: "no-evidence"` and the generator's own refusal text,
+adding no answer and no citation of its own. The generator's safeguards
+are preserved untouched — no model call when no evidence is retrieved, an
+uncited answer downgraded to a refusal, synthetic `E1`/`E2` labels
+resolved against the supplied chunks with unknown labels reported in
+`rejected_labels`; the endpoint only echoes `citations` and
+`rejected_labels`, so a citation can only name a chunk the retriever
+actually returned, carrying its stored filename, document/version
+identity and original one-based PDF pages. The API key is read only
+inside `app.generation`, on the server: no request path here reads it,
+and no response contains it or its variable name. `GET /api/health` now
+reports `answer.available` as the index availability with a reason that
+names `POST /api/ask`, replacing the old `501` wording. The frontend seam
+`app/static/js/api.js` was rewritten to call the live endpoints:
+`getContextOptions()` → `GET /api/context-options` and `askQuestion()` →
+`POST /api/ask`, sending only selected context values; the server's
+markdown answer is converted into the block shapes `app.js` already
+renders (paragraph/heading/list/table, stripped of inline markdown and
+rendered through `textContent`, so retrieved text can never execute as
+markup), and the server's citation record is mapped onto the source shape
+the chip and panel read (`citation_id` from `chunk_id`, `title` from
+`filename`, plus the real `document_id`/`version_id`/`document_type`/
+`page_start`/`page_end` and subject/module fields). Each reply appends a
+scope statement built from the **server's own echo of the filters it
+applied**, so the page states what was actually searched rather than what
+it assumed, and a no-evidence reply adds the FR-SCH-04 hint to clear the
+context only when a filter was applied. Because no indexed document
+records a source URL, `getCitationTarget()` still resolves to
+`unavailable`/`no-source-url`, so the panel keeps its honest "no in-app
+preview" fallback rather than linking somewhere invented. Two decisions
+were taken deliberately and are recorded as such: the frontend applies
+**no** client-side context gate — a required `branch` could never be
+satisfied because no chunk records one, and a required `scheme`/`semester`
+would exclude all 180 regulation chunks — so `findMissingContext()`
+returns `[]`, the question is always asked, and the reply names the
+filter that was applied; and suggested prompts still come from
+`mock-data.js`, whose sample answer and fake citations are now unreachable
+because nothing reads them. `tests/test_web.py` grew from 38 to **54
+tests** and was updated rather than left stale: the three tests asserting
+the old `501` and the old "not connected" health wording were replaced by
+tests of the real behaviour, and a new `TestAskAnswerPath` class drives
+the endpoint over the stand-in `FakeRetriever`/`FakeGenerator` factories
+`create_app` accepts — covering the answered path (answer text, `model`,
+citations passed through unchanged, `rejected_labels`, `filters`,
+`evidence_count`), that the question and the retriever's own chunk
+objects reach the generator, that no filter is sent when nothing is
+selected and that selected values become filters before ranking, the
+`no-evidence` outcome, each failure status above, and that answering needs
+no key and returns none. The full suite was run for real in both
+interpreters: global Python 3.12 → `Ran 373 tests ... OK (skipped 21)`,
+the 21 skips all PyMuPDF cases; `.venv` → `Ran 373 tests ... OK (skipped
+112)`, where all 54 web tests skip, with the reason printed, because Flask
+is not installed in `.venv`. The three frontend scripts were
+syntax-checked with `node --check`. **What this does not establish:**
+every test is offline and both pipeline layers are mocked, so the run
+shows the endpoint retrieves, delegates and reports correctly — it does
+**not** show that a real Gemini call answers well, and a live generation
+and citation-validation run remains outstanding. Nothing was installed,
+`.env` was not read, changed or printed, no API key was used, no live
+request was made, and nothing was staged, committed or pushed (HEAD
+remains `c9ab4e1`).
+**Verified in the Task 10E session (safe generation-failure
+diagnostics):** the workspace was recovered before anything was changed,
+and it already contained a partial, unreviewed Task 10E edit — a nested
+`log_generation_failure` in `app/web.py` that used its own category
+vocabulary (`configuration`/`dependency`/`api-failure`) and read `code`
+**or** `status_code` from any cause by a `getattr` chain. It was
+replaced, because neither matches what this task permits; no other Task
+10E work existed. No Task 10D record is present in this document: the
+`502 generation-failed` state that task is described as leaving was
+already the behaviour recorded under Task 10B. Diagnostics are now four
+module-level functions in `app/web.py`. When generation fails, one line
+is logged through Flask's own logger, carrying a fixed event name
+followed by exactly four fields and nothing else:
+
+`generation-failure stage=generation error_class=GenerationAPIError
+status_code=unknown category=unknown`
+
+The exception's class name is taken alone — never its module path, never
+its message or representation — and is replaced by `unknown` if it is not
+a bare identifier. A status is reported only from
+`google.genai.errors.APIError.code`, and only when that object really is
+an instance of that documented type and the value is a plain integer.
+The SDK was inspected read-only (nothing was installed, upgraded or
+changed) to confirm that `code: int` is the documented status and that
+`ClientError`/`ServerError` carry the 4xx/5xx statuses, and the adapter
+chains the SDK's own error as `__cause__`, so a real HTTP status is
+found. Anything else — a missing key, a missing SDK, a status that cannot
+be read, any other exception — is `status_code=unknown` rather than a
+guess. The category is drawn from a fixed vocabulary only where a fact
+supports it: `authentication` (401/403), `quota` (429), `unavailable`
+(5xx, the status range the SDK documents as a server-side error),
+`invalid-response` (our own `GenerationResponseError`, raised only when
+the model's answer cannot be parsed into the required object), and
+`unknown` for everything else — including a missing key and a missing
+SDK, which were deliberately **not** guessed to be authentication
+problems. `logger.exception()` and `exc_info` are not used: the log call
+passes only the four values above, so no exception message,
+representation, traceback, prompt, retrieved text, question, response
+body, header, URL or environment value can reach the log, and no
+attribute of any exception other than the documented `code` is read. The
+HTTP side is untouched — the same `502 generation-failed`, the same
+message, `filters` and `evidence_count` — and the retrieval, refusal,
+citation and prompt paths were not changed. `tests/test_web.py` grew from
+54 to **68 tests**: a new `TestGenerationFailureDiagnostics` class (14
+tests) drives the endpoint over the stand-in factories with raised
+exceptions only — no Gemini call, no key, no network — and checks the
+fixed event, the exact four-field record, that the exception's message
+and a chained cause's `message`/`url`/`headers` never appear, that a
+status is read only from the documented type (`mock.patch.object(web,
+"_sdk_api_error_type", ...)` supplies a stand-in type, so the real SDK is
+not required), that a non-integer code and an absent SDK both give
+`unknown`, that each status maps to its category, that a shape failure is
+`invalid-response`, that the `502` body is unchanged, that the setup path
+logs under `stage=setup`, and that an answered question logs nothing. The
+full suite was run for real in both interpreters: global Python 3.12 →
+`Ran 387 tests ... FAILED (failures=1, skipped=21)`; `.venv` → `Ran 387
+tests ... FAILED (failures=1, skipped=126)`, the 126 being the 112
+recorded before plus these 14 web tests, which skip with the reason
+printed because Flask is absent from `.venv`. The single failure is
+**pre-existing and unrelated to this task**:
+`tests.test_generation.TestSystemInstruction.test_refusal_rule` asserts
+the phrase "not available in the indexed material", while
+`SYSTEM_INSTRUCTION` in `app/generation/prompt.py` now says "not
+available in the retrieved evidence". File times date the prompt edit to
+the Task 10D session (2026-10-27 21:34) and the test file to Task 9F
+(07:13); the test also fails on its own, with `app/web.py` not loaded, so
+Task 10E did not introduce it. It was **not** fixed here: prompts are
+outside this task's boundary, and rewriting a prompt-wording assertion is
+a decision about the Task 10D prompt change rather than a Task 10E edit.
+**What this does not establish:** that a live generation failure would be
+categorised correctly. Every test raises a stand-in exception, so the SDK
+path (`APIError.code`, `ClientError`/`ServerError`) is exercised only
+through a stand-in type of the same shape, and **live Gemini generation
+remains unverified**. No live request was made, no API key was used,
+nothing was installed, `.env` was not read, changed or printed, and
+nothing was staged, committed or pushed; HEAD could not be re-checked
+this session because `git` is not on the PATH of the shell used.
+**Verified in the Task 10F session (the stale refusal assertion
+resolved):** the root cause was a prompt edit whose test was never
+re-run. Task 10D rewrote rule 4 of `SYSTEM_INSTRUCTION` in
+`app/generation/prompt.py` at 21:34 on 2026-10-27 — it now reads "state
+plainly that the information is not available in the retrieved evidence"
+and adds "do not make claims about what is or isn't in the overall VTU
+index (you only see a small subset of retrieved chunks)" — while
+`tests/test_generation.py` (07:13) still asserted the earlier phrase "not
+available in the indexed material", and that session ran out before the
+full suite was run again. The current wording is the intended behaviour
+and was kept: the model is told to speak about the evidence it was
+actually given, never about an index it cannot see, and rule 4 still sets
+`insufficient_evidence` to true and still says "Do not guess", so the
+refuse-rather-than-guess rule is unchanged. REF-01's wording was not lost
+either: the project's own refusal, `INSUFFICIENT_EVIDENCE_MESSAGE` ("I
+could not find anything about this in the indexed VTU material..."), is
+what the user receives when the retriever supplies no evidence at all and
+when an uncited answer is downgraded, and both paths are asserted at
+`tests/test_generation.py` (lines 645 and 688). The only code change is
+the stale assertion in `TestSystemInstruction.test_refusal_rule`, now
+checking the phrase the prompt states, plus a comment recording why the
+wording is what it is; no prompt text, retrieval, chunking, citation,
+indexing or model configuration was changed. Every run below was
+executed: the isolated case `tests.test_generation.TestSystemInstruction.
+test_refusal_rule` → `Ran 1 test ... OK`; `tests.test_generation` → `Ran
+67 tests ... OK`; `tests.test_web` → `Ran 68 tests ... OK`; the full suite
+in global Python 3.12.7 → `Ran 387 tests ... OK (skipped=21)`; the full
+suite in `.venv` 3.12.7 → `Ran 387 tests ... OK (skipped=126)`. The skip
+counts are unchanged from Task 10E and every one is a missing-package
+skip whose reason is printed: the global 21 are PyMuPDF (4 + 17), and the
+`.venv` 126 are Flask 68, faiss 50, google-genai 5 and python-dotenv 3 —
+the 68 Flask skips being every test in `tests/test_web.py`, which is why
+the web suite is entirely skipped there. No live Gemini request was made,
+no package was installed or removed, `.env` was not read or changed, and
+nothing was staged, committed or pushed. **What this does not establish:**
+that a live refusal produced by the model uses this wording — the prompt
+text is verified statically and the refusal paths are verified with
+stand-in clients, so **live Gemini generation remains unverified**.
+**Next task:** run one **live** question through the connected path — real
+retrieval over the 655-chunk index, then a single Gemini call — and check
+the returned answer and citations against the source PDFs. The offline
+suite proves the wiring, not the answer, so the live answer, the
+schema-conformant response and the completeness of a real run's citations
+all remain unverified (Task 9E's one attempt returned HTTP 503
+`UNAVAILABLE`). `REQUIREMENTS.md` Q7 still leaves the retrieval **range**
 and any score **threshold** open, and this evaluation **justifies no
 threshold**: the unanswerable and the correct answerable rank-1 scores
 overlap, so no cut-off can separate them from this evidence. Then
@@ -1304,10 +1635,11 @@ record the provenance and licence
 of the five dataset documents, since no source URL or publication date is
 present in any of them. Confirm the regulatory status of both regulation
 files from an authoritative source before they are presented as current.
-Pin dependencies in a dependency file, and decide whether
-`faiss-cpu`/`sentence-transformers` may be installed into the project
-`.venv` (they are not there today, so indexing currently runs on the
-global interpreter). The source PDFs stay outside the
+Dependencies are now **recorded** in `requirements.txt` but not applied:
+decide whether `google-genai`, `faiss-cpu` and `sentence-transformers` may
+be installed into the project `.venv` (only PyMuPDF and numpy are there
+today, so generation and indexing currently run on the global
+interpreter). The source PDFs stay outside the
 repository until there is an explicit decision about how documents are
 held. A real-browser review of the redesigned interface (desktop and
 mobile widths, both themes, keyboard only) also remains outstanding. Do
@@ -1363,10 +1695,15 @@ pipeline has been tested on a few representative documents.
     part of the conversation. Either behaviour is defensible; this was
     a deliberate choice, not an oversight.
 -   **Syllabus and Circulars are honest empty sections.** They exist so
-    the navigation is real rather than decorative, but nothing is
-    indexed, so each shows a notice instead of a list. Whether these
-    sections should exist before ingestion is implemented at all is a
+    the navigation is real rather than decorative, but they are not wired
+    to any data source, so each shows a notice instead of a list even
+    though 655 chunks are now indexed. Whether these
+    sections should be populated before the API is connected to them is a
     product decision.
+-   **Index context coverage.** The connected interface reads its choices
+    from `GET /api/context-options`. The index has schemes 2022 and 2025,
+    semesters 3 and 5, and no recorded branch. Branch-specific filtering
+    therefore depends on future verified metadata.
 -   **Whether the theme choice is remembered.** The toggle works, but the
     selection is forgotten on reload because persisting it would need
     browser storage, which the requirements do not currently authorise.

@@ -18,3 +18,32 @@ __pycache__/
 .mypy_cache/
 .coverage
 htmlcov/
+
+# Local credentials and service configuration
+*.pem
+*.key
+*.p12
+*.pfx
+credentials.json
+service-account*.json
+.secrets/
+
+# Original documents and generated ingestion / retrieval artifacts
+*.pdf
+/data/processed/canonical/*
+!/data/processed/canonical/manifest.json
+/data/processed/index/*
+!/data/processed/index/manifest.json
+/data/processed/pilot_*/chunks.jsonl
+*.faiss
+
+# Local diagnostics and temporary files
+logs/
+*.log
+*.log.*
+tmp/
+temp/
+*.tmp
+*.temp
+*.swp
+*~
