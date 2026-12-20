@@ -126,7 +126,11 @@
 
   function getContextOptions() {
     return requestJson('/api/context-options', { method: 'GET' }).then(function (result) {
-      if (!result.ok || !result.body) {
+      if (!result.ok || !result.body || !Array.isArray(result.body.syllabus_contexts) ||
+          !CONTEXT_FIELDS.every(function (key) { return Array.isArray(result.body[key]); }) ||
+          !result.body.syllabus_contexts.every(function (pair) {
+            return pair && typeof pair.scheme === 'string' && typeof pair.semester === 'string';
+          })) {
         throw makeError('context-unavailable', UNREADABLE_RESPONSE);
       }
       return result.body;
@@ -366,7 +370,7 @@
         throw makeError(body.error || 'request-failed', failureMessage(body, UNREADABLE_RESPONSE));
       }
 
-      if (body.status === 'needs-context') { return body; }
+      if (['needs-context', 'select-context', 'context-unavailable'].indexOf(body.status) !== -1) { return body; }
       if (body.status === 'answered') {
         return { status: 'answered', answer: toAnswer(body) };
       }

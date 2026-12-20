@@ -122,6 +122,7 @@
     branch: [],
     semester: []
   };
+  var syllabusContexts = [];
 
   function readContext() {
     return {
@@ -342,22 +343,39 @@
      Context
      ------------------------------------------------------------------------ */
 
-  function renderContextOptions(grouped) {
-    Object.keys(CONTEXT_SELECTS).forEach(function (key) {
-      var select = byId(CONTEXT_SELECTS[key]);
-      var options = (grouped && grouped[key]) || [];
-      contextOptions[key] = options.slice();
-      select.textContent = '';
-      options.forEach(function (option) {
-        var node = document.createElement('option');
-        node.value = option.value;
-        node.textContent = option.label;
-        select.appendChild(node);
+  function semesterAvailable(scheme, semester) {
+    return syllabusContexts.some(function (pair) {
+      return pair.semester === semester && (!scheme || pair.scheme === scheme);
+    });
+  }
+
+  function renderContextSelect(key) {
+    var select = byId(CONTEXT_SELECTS[key]);
+    var options = contextOptions[key];
+    if (key === 'semester') {
+      options = options.filter(function (option) {
+        return !option.value || semesterAvailable(contextState.scheme, option.value);
       });
-      /* Nothing is selected on the user's behalf. The control is pointed at
-         whatever the state already holds — which is empty in a fresh session,
-         even though one scheme may be far more common than the others. */
-      select.value = contextState[key];
+    }
+    select.textContent = '';
+    options.forEach(function (option) {
+      var node = document.createElement('option');
+      node.value = option.value;
+      node.textContent = option.label;
+      select.appendChild(node);
+    });
+    /* Nothing is selected on the user's behalf. The control is pointed at
+       whatever the state already holds — which is empty in a fresh session,
+       even though one scheme may be far more common than the others. */
+    select.value = contextState[key];
+    select.disabled = false;
+  }
+
+  function renderContextOptions(grouped) {
+    syllabusContexts = grouped.syllabus_contexts;
+    Object.keys(CONTEXT_SELECTS).forEach(function (key) {
+      contextOptions[key] = grouped[key];
+      renderContextSelect(key);
     });
     renderContextSummary();
   }
@@ -393,7 +411,18 @@
     /* The control is an input to the state, never the state itself. */
     var select = event && event.target;
     if (select && select.name) { setContextValue(select.name, select.value); }
-
+    var note = byId('semester-note');
+    note.textContent = '';
+    if (select.name === 'scheme') {
+      renderContextSelect('semester');
+      var semester = byId(CONTEXT_SELECTS.semester);
+      if (contextState.semester && !semester.value) {
+        note.textContent = 'Semester ' + contextState.semester + ' was cleared because its syllabus is not indexed for Scheme ' + select.value + '.';
+        setContextValue('semester', '');
+        semester.value = '';
+      }
+    }
+    byId('retry-academic-context').hidden = !ui.pendingQuestion;
     renderContextSummary();
   }
 
@@ -727,7 +756,7 @@
   /* Returns true when the question was accepted. Callers use that to decide
      whether to clear the composer, so a question typed while a request is in
      flight is never silently discarded. */
-  function runQuestion(question, appendUserMessage, confirmation) {
+  function runQuestion(question, appendUserMessage, confirmation, confirmedContext) {
     var text = String(question || '').trim();
     if (text === '' || ui.busy) { return false; }
 
@@ -748,7 +777,7 @@
     announce('Searching the indexed documents for the selected academic context.');
     scrollToLatest();
 
-    var submitted = readContext();
+    var submitted = confirmedContext || readContext();
     api.askQuestion({ question: text, context: submitted, confirmation: confirmation })
       .then(function (result) {
         if (ui.lastQuestion === text) { handleResult(result, submitted); }
@@ -763,7 +792,7 @@
   }
 
   function handleResult(result, submitted) {
-    if (result.status === 'needs-context') {
+    if (['needs-context', 'select-context', 'context-unavailable'].indexOf(result.status) !== -1) {
       /* The question is kept, not discarded, so completing the context
          answers it rather than asking the user to type it again. */
       var question = ui.lastQuestion;
@@ -771,13 +800,17 @@
       el.contextMissingFields.textContent = result.message;
       el.contextMissingFields.hidden = false;
       el.semesterChoices.textContent = '';
-      result.choices.forEach(function (choice) {
+      byId('retry-academic-context').hidden = true;
+      (result.choices || []).forEach(function (choice) {
         var button = document.createElement('button');
         button.type = 'button';
         button.className = 'btn btn--primary';
         var action = choice.semester === result.selected_semester ? 'Continue with' : 'Use';
         if (result.selected_semester && choice.semester !== result.selected_semester) { action = 'Switch to'; }
         button.textContent = action + ' Semester ' + choice.semester;
+        if (result.regulation_context && !semesterAvailable(submitted.scheme, choice.semester)) {
+          button.textContent = 'Use Semester ' + choice.semester + ' for this question';
+        }
         button.addEventListener('click', function () {
           if (ui.busy || ui.pendingQuestion !== question) { return; }
           if (submitted.scheme !== contextState.scheme || submitted.branch !== contextState.branch) {
@@ -787,12 +820,17 @@
             return;
           }
           var select = byId(CONTEXT_SELECTS.semester);
-          // A question can name a semester outside the indexed option list.
-          // Display that explicit choice without implying it has indexed material.
           if (!Array.from(select.options).some(function (option) { return option.value === choice.semester; })) {
-            var requested = new Option('Semester ' + choice.semester + ' (requested)', choice.semester);
-            requested.hidden = true;
-            select.add(requested);
+            if (result.regulation_context) {
+              // A regulation choice can apply to this question without adding
+              // an unsupported syllabus pair to the persistent selectors.
+              runQuestion(question, false, choice.confirmation, Object.assign({}, submitted, {semester: choice.semester}));
+              return;
+            }
+            var unavailable = 'Semester ' + choice.semester + ' is unavailable in the current syllabus options. Choose an available academic context.';
+            el.contextMissingFields.textContent = unavailable;
+            announce(unavailable);
+            return;
           }
           select.value = choice.semester;
           setContextValue('semester', choice.semester);
@@ -803,7 +841,7 @@
       });
       setState('missing-context');
       announce(result.message);
-      el.semesterChoices.firstElementChild.focus();
+      (el.semesterChoices.firstElementChild || byId('choose-academic-context')).focus();
       return;
     }
 
@@ -1144,6 +1182,13 @@
   }
 
   function bindEvents() {
+    byId('choose-academic-context').addEventListener('click', function () {
+      openSidebar();
+      byId(CONTEXT_SELECTS.scheme).focus();
+    });
+    byId('retry-academic-context').addEventListener('click', function () {
+      if (ui.pendingQuestion) { runQuestion(ui.pendingQuestion, false); }
+    });
     el.sidebarToggle.addEventListener('click', toggleSidebar);
     el.themeToggle.addEventListener('click', toggleTheme);
 

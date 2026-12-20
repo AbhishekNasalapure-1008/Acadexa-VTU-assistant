@@ -224,6 +224,24 @@ before accepting it. Use Git commits as an additional history/backup.
 
 ## 8. Progress log
 
+### Task 12B — indexed syllabus combinations (2026-12-20)
+
+The selectors use the API's metadata-derived syllabus pairs. Changing scheme
+retains a valid semester or clears it with an explanation. A pending question
+requires an explicit retry. Unavailable metadata leaves the controls unset.
+Flask checks syllabus availability before retrieval and generation, including
+confirmed retries. The local index returned 2022/3, 2022/5 and 2025/3. A
+direct 2025/5 syllabus request returned HTTP 200 with `context-unavailable`
+and zero pipeline factory calls. Regulation requests retain their existing
+filters. Distinguishing syllabus and regulation wording uses English keyword
+rules, so mixed or implicit intent remains a limitation.
+
+All 85 targeted Flask and headless Chrome tests passed. Full offline discovery
+found 404 tests per interpreter. Global Python passed 383 and skipped 21.
+The virtual environment passed 265 and skipped 139. Both recorded zero
+failures and errors. Browser tests used fixture responses. Live generation
+and screen-reader behavior remain unverified.
+
 ### Task 12A — semester conflict clarification (2026-12-16)
 
 With 2022 / Semester 3 selected, “Give me the 5th sem syllabus” now returns
@@ -1290,7 +1308,7 @@ along with the original PDFs and environment configuration.
 **Checkpoint status, 2026-12-16.** The connected question flow is implemented
 and tested offline. Task 11A verified the artifacts and Task 11B reproduced
 the semester conflict in retrieval. Task 12A now asks for explicit confirmation
-before retrieval. Task 12B awaits approval. A live answer and citation check
+before retrieval. Task 12B validates indexed syllabus pairs. Task 13 awaits approval. A live answer and citation check
 remains open alongside the retrieval range and
 refusal threshold, document provenance and licensing, regulatory status,
 SQLite metadata persistence, dependency availability across interpreters,

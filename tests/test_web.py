@@ -689,6 +689,90 @@ class TestSemesterClarification(AnswerTestCase):
         self.assertFalse(self.generator.calls)
 
 
+class TestSyllabusAvailability(AnswerTestCase):
+    def test_indexed_pairs_reach_retrieval(self):
+        for scheme, semester in (("2022", "3"), ("2022", "5"), ("2025", "3")):
+            context = {"scheme": scheme, "semester": semester}
+            body = self.ask(question="Show the syllabus", context=context).get_json()
+            self.assertEqual(body["status"], "answered")
+            self.assertEqual(self.retriever.calls[-1]["filters"].to_dict(), context)
+
+    def test_direct_unsupported_pair_short_circuits_both_factories(self):
+        retrieval, generation = mock.Mock(), mock.Mock()
+        self.client = self.client_with(retrieval, generation)
+        context = {"scheme": "2025", "semester": "5"}
+        for question in ("Give me the 5th sem syllabus", "Which subjects are taught?"):
+            body = self.ask(question=question, context=context, document_type="regulation").get_json()
+            self.assertEqual(body["status"], "context-unavailable")
+            self.assertEqual(body["filters"], context)
+            self.assertIn("not currently indexed", body["message"])
+            self.assertNotIn(context, body["available_contexts"])
+        response = self.ask(question="Give me the syllabus", context={"scheme": 2025, "semester": 5})
+        self.assertEqual(response.status_code, 400)
+        retrieval.assert_not_called()
+        generation.assert_not_called()
+
+    def test_validation_uses_index_snapshot(self):
+        context = {"scheme": "2030", "semester": "7"}
+        write_index(self.index_dir, [make_entry(**context)])
+        self.client = self.client_with(lambda: self.retriever, lambda: self.generator)
+        pairs = self.client.get("/api/context-options").get_json()["syllabus_contexts"]
+        self.assertEqual(pairs, [context])
+        self.assertEqual(self.ask(question="Syllabus?", context=context).get_json()["status"], "answered")
+        old = self.ask(question="Syllabus?", context={"scheme": "2022", "semester": "3"})
+        self.assertEqual(old.get_json()["status"], "context-unavailable")
+
+    def test_broad_partial_syllabus_asks_only_for_material_context(self):
+        for partial in ({}, {"scheme": "2022"}, {"semester": "3"}):
+            body = self.ask(question="Show the syllabus", context=partial).get_json()
+            self.assertEqual(body["status"], "select-context")
+            self.assertEqual(body["filters"], partial)
+            self.assertGreater(len(body["available_contexts"]), 1)
+        body = self.ask(question="Give me the 5th sem syllabus", context={"scheme": "2025"}).get_json()
+        self.assertEqual(body["status"], "context-unavailable")
+        self.assertFalse(self.retriever.calls)
+        body = self.ask(question="Show the syllabus", context={"scheme": "2025"}).get_json()
+        self.assertEqual(body["filters"], {"scheme": "2025"})
+        self.assertEqual(body["status"], "answered")
+
+    def test_regulations_keep_existing_filters(self):
+        for context in ({}, {"scheme": "2025", "semester": "5"}):
+            body = self.ask(question="What are the course attendance regulations?", context=context).get_json()
+            self.assertEqual(body["status"], "answered")
+            self.assertEqual(self.retriever.calls[-1]["filters"].to_dict(), context)
+        question = "What are the semester 5 attendance regulations?"
+        conflict = self.ask(question=question, context={"scheme": "2025", "semester": "3"}).get_json()
+        self.assertTrue(conflict["regulation_context"])
+        confirmed = self.ask(question=question, context={"scheme": "2025", "semester": "5"},
+                             confirmation=conflict["choices"][1]["confirmation"])
+        self.assertEqual(confirmed.get_json()["status"], "answered")
+
+    def test_unavailable_clarification_choice_explained_and_omitted(self):
+        q = "Give me the 5th sem syllabus"
+        context = {"scheme": "2025", "semester": "3"}
+        response = self.ask(question=q, context=context).get_json()
+        self.assertIn("No syllabus is currently indexed for Semester 5 under Scheme 2025", response["message"])
+        self.assertEqual([c["semester"] for c in response["choices"]], ["3"])
+        token = response["choices"][0]["confirmation"]
+        forged = self.ask(question=q, context={**context, "semester": "5"}, confirmation=token)
+        self.assertEqual(forged.status_code, 400)
+        self.assertFalse(self.retriever.calls)
+        self.assertEqual(self.ask(question=q, context=context, confirmation=token).get_json()["status"], "answered")
+
+    def test_genuine_confirmation_still_checks_availability(self):
+        q = "Give me the 5th sem syllabus"
+        context = {"scheme": "2022", "semester": "3"}
+        choices = self.ask(question=q, context=context).get_json()["choices"]
+        # Simulate changed availability between a genuine offer and its retry.
+        state = self.client.application.extensions["acadexa"]
+        state["entries"] = [row for row in state["entries"] if row.get("semester") != "5"]
+        body = self.ask(question=q, context={**context, "semester": "5"},
+                        confirmation=choices[1]["confirmation"]).get_json()
+        self.assertEqual(body["status"], "context-unavailable")
+        self.assertFalse(self.retriever.calls)
+        self.assertFalse(self.generator.calls)
+
+
 class TestAskAnswerPath(AnswerTestCase):
     def test_an_answer_is_returned_with_the_generators_citations_unchanged(self):
         self.generator.answer = make_answer(

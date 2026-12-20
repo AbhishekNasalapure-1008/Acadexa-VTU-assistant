@@ -44,6 +44,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import re
 from pathlib import Path
 from typing import Callable, Iterable, Mapping
 
@@ -401,6 +402,21 @@ def _syllabus_contexts(rows: Iterable[Mapping]) -> list[dict]:
     return [{"scheme": scheme, "semester": semester} for scheme, semester in sorted(pairs)]
 
 
+REGULATION_TERMS = re.compile(
+    r"\b(regulations?|rules?|eligibility|attendance|promotion|backlogs?|ordinances?)\b", re.I
+)
+
+
+def is_syllabus_question(question: str) -> bool:
+    """Apply syllabus availability checks to curricular requests, not academic rules."""
+    if REGULATION_TERMS.search(question):
+        return False
+    return bool(re.search(
+        r"\b(syllabus|syllabi|curricul(?:um|a)|subjects?|courses?|modules?|topics?|units?)\b"
+        r"|\b(?:study|taught|covered)\b|\b[A-Z]{2,5}\d{3}[A-Z]?\b", question, re.I
+    ))
+
+
 def build_context_options(entries: Iterable[Mapping]) -> dict:
     """The context choices, derived from the index rather than assumed.
 
@@ -653,16 +669,32 @@ def create_app(
         selected_fields = context_filters(context, dict)
         applied = {key: value for key, value in selected_fields.items() if value is not None}
         selected = selected_fields["semester"]
+        scheme = selected_fields["scheme"]
         requested = question_semesters(question)
         generation_question = question
-        if "confirmation" in payload:
+        confirmed = "confirmation" in payload
+        if confirmed:
             if not confirmations.consume(payload["confirmation"], question, applied):
                 return invalid_request("Semester confirmation is invalid or expired. Submit the question again.")
             generation_question = (
                 f"{question}\n\nThe student explicitly confirmed Semester {selected} "
                 "for this question. Answer only for that semester using the supplied evidence."
             )
-        elif len(requested) > 1 or (requested and selected and selected != requested[0]):
+        syllabus = is_syllabus_question(question)
+        if (syllabus and context and context.get("scheme") and context.get("semester")
+                and (not isinstance(context["scheme"], str) or not isinstance(context["semester"], str))):
+            return invalid_request("Supply scheme and semester as strings or leave them unset.")
+        pairs = _syllabus_contexts(state["entries"]) if syllabus else []
+        semesters = {p["semester"] for p in pairs if not scheme or p["scheme"] == scheme}
+        # The selection and any explicit retry must pass the same availability check.
+        target = selected or (requested[0] if len(requested) == 1 else None)
+        if syllabus and target and target not in semesters:
+            return jsonify(
+                status="context-unavailable", filters=applied, available_contexts=pairs,
+                message=("The syllabus for " + (f"Scheme {scheme}, " if scheme else "") +
+                         f"Semester {target} is not currently indexed. Choose an available academic context."),
+            )
+        if not confirmed and (len(requested) > 1 or (requested and selected and selected != requested[0])):
             if selected and not (selected.isascii() and selected.isdecimal() and len(selected) <= 2):
                 return invalid_request("Select a numeric semester to clarify this question.")
             choices = list(dict.fromkeys(([selected] if selected else []) + requested))
@@ -670,11 +702,30 @@ def create_app(
                 message = f"You selected Semester {selected}, but your question asks for Semester {requested[0]}."
             else:
                 message = "Your question mentions multiple semesters: " + ", ".join(requested) + "."
+            unavailable = [value for value in choices if syllabus and value not in semesters]
+            if unavailable:
+                message += " No syllabus is currently indexed for Semester " + ", ".join(unavailable)
+                message += (f" under Scheme {scheme}." if scheme else ".")
+                choices = [value for value in choices if value not in unavailable]
             return jsonify(
                 status="needs-context", selected_semester=selected, requested_semesters=requested,
+                regulation_context=bool(REGULATION_TERMS.search(question)),
                 message=message + " Which semester should I use?",
-                choices=confirmations.offer(question, applied, choices),
+                choices=confirmations.offer(question, applied, choices) if choices else [],
             )
+
+        # A broad syllabus can differ by both fields. Keep unset selections
+        # visible until the student resolves a material ambiguity.
+        if syllabus and not confirmed and (not scheme or not selected) and re.search(
+            r"\b(syllabus|syllabi|curriculum|curricula)\b", question, re.I
+        ):
+            candidates = [p for p in pairs if (not scheme or p["scheme"] == scheme)
+                          and (not target or p["semester"] == target)]
+            if len(candidates) != 1 or (target and not selected):
+                message = ("Choose the indexed scheme and semester for this syllabus."
+                           if candidates else "No syllabus is currently indexed for this selection.")
+                return jsonify(status="select-context" if candidates else "context-unavailable",
+                               message=message, filters=applied, available_contexts=candidates)
 
         # -- Retrieval ---------------------------------------------------- #
         try:

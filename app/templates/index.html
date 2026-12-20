@@ -99,15 +99,16 @@
           <form class="context-form" id="context-form">
             <div class="field">
               <label class="field__label" for="ctx-scheme">Scheme</label>
-              <select class="field__input" id="ctx-scheme" name="scheme"></select>
+              <select class="field__input" id="ctx-scheme" name="scheme" disabled><option value="">Not set</option></select>
             </div>
             <div class="field">
               <label class="field__label" for="ctx-branch">Branch</label>
-              <select class="field__input" id="ctx-branch" name="branch"></select>
+              <select class="field__input" id="ctx-branch" name="branch" disabled><option value="">Not set</option></select>
             </div>
             <div class="field">
               <label class="field__label" for="ctx-semester">Semester</label>
-              <select class="field__input" id="ctx-semester" name="semester"></select>
+              <select class="field__input" id="ctx-semester" name="semester" aria-describedby="semester-note" disabled><option value="">Not set</option></select>
+              <span id="semester-note" role="status"></span>
             </div>
           </form>
         </section>
@@ -276,6 +277,8 @@
                 </p>
                 <p class="notice__body" id="context-missing-fields" hidden></p>
                 <div class="state__actions state__actions--start" id="semester-choices"></div>
+                <button type="button" class="btn" id="choose-academic-context">Choose academic context</button>
+                <button type="button" class="btn" id="retry-academic-context" hidden>Ask with selected context</button>
               </div>
             </div>
           </section>
